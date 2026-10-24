@@ -61,7 +61,9 @@ The API currently initializes the default OpenAI reviewer. `POST /review` return
 python -m pytest
 ```
 
-Tests use mocked model responses; they do not establish real-world review accuracy. No reproducible quality benchmark is published in this repository. To evaluate a provider, record the model version, prompt, labelled code samples, false positives, missed issues, latency and cost.
+Tests use mocked model responses; they do not establish real-world review accuracy. The companion **[Code Review Evals](https://github.com/ssivitskii/code-review-evals)** supplies 30 original executable-checked Python fixtures, family-separated dev/test splits, strict rule/line matching, false-positive and recall metrics, and repeated-run comparisons. Its published reports verify fixtures and scoring only: **a real LLM benchmark has not been run**, and no measured model accuracy is claimed.
+
+`CodeReviewer.complete_review_prompt(prompt, system_prompt=None)` exposes the same provider adapters while preserving response text, returned model name and available input/output token counts. This lets an external evaluation harness use an explicit correctness-only schema and record its own prompt hashes and measured latency. Missing provider usage remains `None`; costs require explicit prices in the harness. Benchmark prompts differ from this application's default review prompt, so benchmark results must identify the prompt/configuration used. The existing `quality_score` is a heuristic penalty for reported issues, not a measured accuracy or calibrated code-quality probability.
 
 The GitHub Action integration is experimental: its dependency installation and API-key wiring need verification before adoption. `ai-review init` writes a configuration template; CLI review commands do not automatically load that file. Use the explicit configuration API when needed. LLM findings require human review, and provider availability depends on your configuration.
 

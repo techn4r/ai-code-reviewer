@@ -191,39 +191,62 @@ class CodeReviewer:
 
         return self.review_diff(result.stdout)
 
-    def _call_llm(self, prompt: str) -> str:
-        if self.config.provider == LLMProvider.OPENAI:
+    def complete_review_prompt(
+        self, prompt: str, system_prompt: str | None = None
+    ) -> dict[str, Any]:
+        """Complete a review prompt and preserve provider telemetry for evaluation.
+
+        The caller owns the prompt/schema and validates the returned text. Token
+        counts are None when the provider does not expose numeric usage. Prices
+        are deliberately not assumed; a benchmark must supply dated prices.
+        """
+        system = self.prompt_builder.system_prompt if system_prompt is None else system_prompt
+        if self.config.provider in {LLMProvider.OPENAI, LLMProvider.LOCAL}:
             response = self.client.chat.completions.create(
                 model=self.config.model,
                 messages=[
-                    {"role": "system", "content": self.prompt_builder.system_prompt},
+                    {"role": "system", "content": system},
                     {"role": "user", "content": prompt},
                 ],
                 temperature=self.config.temperature,
             )
-            return response.choices[0].message.content
-
+            text = response.choices[0].message.content
+            usage = getattr(response, "usage", None)
+            input_tokens = getattr(usage, "prompt_tokens", None)
+            output_tokens = getattr(usage, "completion_tokens", None)
         elif self.config.provider == LLMProvider.ANTHROPIC:
             response = self.client.messages.create(
                 model=self.config.model,
                 max_tokens=4096,
-                system=self.prompt_builder.system_prompt,
+                system=system,
                 messages=[{"role": "user", "content": prompt}],
-            )
-            return response.content[0].text
-
-        elif self.config.provider == LLMProvider.LOCAL:
-            response = self.client.chat.completions.create(
-                model=self.config.model,
-                messages=[
-                    {"role": "system", "content": self.prompt_builder.system_prompt},
-                    {"role": "user", "content": prompt},
-                ],
                 temperature=self.config.temperature,
             )
-            return response.choices[0].message.content
+            text = "".join(
+                block.text for block in response.content
+                if getattr(block, "type", "text") == "text"
+            )
+            usage = getattr(response, "usage", None)
+            input_tokens = getattr(usage, "input_tokens", None)
+            output_tokens = getattr(usage, "output_tokens", None)
+        else:
+            raise ValueError(f"Unsupported provider: {self.config.provider}")
+        if not isinstance(text, str):
+            raise ValueError("Provider did not return text")
 
-        raise ValueError(f"Unsupported provider: {self.config.provider}")
+        def count(value):
+            return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+        model = getattr(response, "model", None)
+        return {
+            "text": text,
+            "input_tokens": count(input_tokens),
+            "output_tokens": count(output_tokens),
+            "model": model if isinstance(model, str) else None,
+        }
+
+    def _call_llm(self, prompt: str) -> str:
+        return self.complete_review_prompt(prompt)["text"]
 
     def _parse_review_response(
         self,
